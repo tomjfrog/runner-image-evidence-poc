@@ -1,0 +1,45 @@
+name: Consume builder image
+
+# Example consumer: verify the release, then run a job inside the image,
+# pulled by digest.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Application Version to run in, e.g. 1.0.42"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  verify:
+    uses: ./.github/workflows/verify-builder-image.yml
+    with:
+      version: ${{ inputs.version }}
+    secrets:
+      OIDC_PROVIDER_NAME: ${{ secrets.OIDC_PROVIDER_NAME }}
+      # Remove this line once Step 0 check G shows the verifier can read the
+      # release repo metadata with its own identity.
+      REPO_TOKEN: ${{ secrets.BUILDERIMAGE_RELEASE_PULL_TOKEN }}
+
+  run-in-image:
+    needs: verify
+    runs-on: ubuntu-latest
+    container:
+      # Always the digest-pinned reference from the verify job, never a tag.
+      image: ${{ needs.verify.outputs.image_ref }}
+      credentials:
+        username: ${{ secrets.BUILDERIMAGE_RELEASE_PULL_USER }}
+        password: ${{ secrets.BUILDERIMAGE_RELEASE_PULL_TOKEN }}
+    steps:
+      - name: Prove we are inside the builder image
+        run: |
+          test "$(id -u)" = 1001
+          jf --version
+          git --version
+          jq --version
+          echo "Running in ${{ needs.verify.outputs.image_ref }}" >> "$GITHUB_STEP_SUMMARY"

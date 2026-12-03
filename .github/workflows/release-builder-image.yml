@@ -1,0 +1,52 @@
+name: Release builder image
+
+# Section 2 of docs/spec/design.md: release the Application Version to PROD.
+# The PROD release gate (Unified Policy, created by infra/setup.sh) blocks the
+# release unless SLSA provenance evidence is present.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Application Version to release, e.g. 1.0.42"
+        required: true
+        type: string
+      skip-evidence-wait:
+        description: "Negative check only: do not wait for provenance, go straight to the gate"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  JF_URL: ${{ vars.JF_URL }}
+  JF_PROJECT: builderimage
+  IMAGE_NAME: builder-image
+  DEV_REPO: builderimage-dev-local
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    environment: release
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup JFrog CLI
+        uses: jfrog/setup-jfrog-cli@v4
+        with:
+          oidc-provider-name: ${{ secrets.OIDC_PROVIDER_NAME }}
+
+      - name: Wait for provenance evidence
+        if: ${{ !inputs.skip-evidence-wait }}
+        run: scripts/wait-for-evidence.sh "${{ inputs.version }}"
+
+      # --sync defaults to true, so this blocks until the gate decision.
+      # A rejected release exits non-zero and the gate's messages are printed.
+      - name: Release Application Version
+        run: |
+          jf apptrust version-release "${IMAGE_NAME}" "${{ inputs.version }}" \
+            --promotion-type=copy \
+            --overwrite-strategy=disabled

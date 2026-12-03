@@ -1,0 +1,65 @@
+name: Verify builder image (reusable)
+
+# Section 3 of docs/spec/design.md. Fails closed; on success outputs the
+# digest-pinned image reference for the caller's container job.
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: "Application Version / tag to verify, e.g. 1.0.42"
+        required: true
+        type: string
+      registry_host:
+        description: "Registry host used in image_ref"
+        required: false
+        type: string
+        default: ""
+      registry_repo:
+        description: "Docker repo used in image_ref"
+        required: false
+        type: string
+        default: "builderimage-release-local"
+    secrets:
+      OIDC_PROVIDER_NAME:
+        required: true
+      REPO_TOKEN:
+        description: "Optional. Puller token for the release-repo read (Step 0 check G fallback)"
+        required: false
+    outputs:
+      image_ref:
+        description: "registry/repo/builder-image@sha256:<digest>"
+        value: ${{ jobs.verify.outputs.image_ref }}
+      digest:
+        description: "sha256:<digest>"
+        value: ${{ jobs.verify.outputs.digest }}
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    outputs:
+      image_ref: ${{ steps.verify.outputs.image_ref }}
+      digest: ${{ steps.verify.outputs.digest }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # setup-jfrog-cli state is job-scoped, so the reusable workflow sets it up itself.
+      - name: Setup JFrog CLI
+        uses: jfrog/setup-jfrog-cli@v4
+        env:
+          JF_URL: ${{ vars.JF_URL }}
+        with:
+          oidc-provider-name: ${{ secrets.OIDC_PROVIDER_NAME }}
+
+      - name: Verify
+        id: verify
+        env:
+          REGISTRY_HOST: ${{ inputs.registry_host != '' && inputs.registry_host || vars.JF_REGISTRY }}
+          RELEASE_REPO: ${{ inputs.registry_repo }}
+          REPO_TOKEN: ${{ secrets.REPO_TOKEN }}
+        run: scripts/verify-release.sh "${{ inputs.version }}"

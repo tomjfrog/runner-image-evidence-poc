@@ -1,0 +1,122 @@
+name: Build builder image
+
+# Section 1 of docs/spec/design.md: build, push to builderimage-dev-local,
+# attach GitHub SLSA provenance as JFrog Evidence, create the Application Version.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - images/builder-image/**
+      - .github/workflows/build-builder-image.yml
+  workflow_dispatch:
+    inputs:
+      skip-attestation:
+        description: "Negative check only: build without SLSA provenance"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  id-token: write
+  attestations: write
+  artifact-metadata: write
+
+env:
+  JF_URL: ${{ vars.JF_URL }}
+  JF_PROJECT: builderimage
+  REGISTRY: ${{ vars.JF_REGISTRY }}
+  DEV_REPO: builderimage-dev-local
+  REMOTE_REPO: builderimage-dockerhub-remote
+  IMAGE_NAME: builder-image
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      digest: ${{ steps.build.outputs.digest }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Compute version
+        id: meta
+        run: echo "version=1.0.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+
+      - name: Setup JFrog CLI
+        id: jfrog-cli
+        uses: jfrog/setup-jfrog-cli@v4
+        with:
+          oidc-provider-name: ${{ secrets.OIDC_PROVIDER_NAME }}
+
+      - name: Docker login to Artifactory
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ steps.jfrog-cli.outputs.oidc-user }}
+          password: ${{ steps.jfrog-cli.outputs.oidc-token }}
+
+      - name: Setup Buildx
+        uses: docker/setup-buildx-action@v3
+
+      # provenance/sbom false: otherwise buildx pushes an image index
+      # (list.manifest.json) and the single-manifest digest checks break.
+      - name: Build and push
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: images/builder-image
+          platforms: linux/amd64
+          push: true
+          provenance: false
+          sbom: false
+          tags: ${{ env.REGISTRY }}/${{ env.DEV_REPO }}/${{ env.IMAGE_NAME }}:${{ steps.meta.outputs.version }}
+          build-args: |
+            BASE_IMAGE=${{ env.REGISTRY }}/${{ env.REMOTE_REPO }}/ubuntu:24.04
+            SOURCE_REPO=${{ github.server_url }}/${{ github.repository }}
+            SOURCE_COMMIT=${{ github.sha }}
+            RUN_URL=${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+      # Step 0 check A, enforced: the digest the build reports must equal the
+      # sha256 Artifactory holds for the pushed manifest.json.
+      - name: Confirm digest against Artifactory
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          BUILT_DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          stored=$(jf api "/artifactory/api/storage/${DEV_REPO}/${IMAGE_NAME}/${VERSION}/manifest.json" \
+            | jq -r '.checksums.sha256')
+          echo "build digest:  ${BUILT_DIGEST}"
+          echo "stored sha256: sha256:${stored}"
+          test "sha256:${stored}" = "${BUILT_DIGEST}"
+
+      - name: Attest build provenance
+        if: ${{ !inputs.skip-attestation }}
+        uses: actions/attest-build-provenance@v3
+        with:
+          # The oci:// prefix is how JFrog recognises the subject as an image.
+          subject-name: oci://${{ env.REGISTRY }}/${{ env.DEV_REPO }}/${{ env.IMAGE_NAME }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+
+      # --skip-unassigned moves the new version into the first lifecycle stage
+      # (DEV) when its sources sit in a repo mapped to that stage (Step 0 check C).
+      - name: Create Application Version
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          jf apptrust version-create "${IMAGE_NAME}" "${VERSION}" \
+            --source-type-packages="type=docker, name=${IMAGE_NAME}, version=${VERSION}, repo-key=${DEV_REPO}" \
+            --skip-unassigned
+
+      - name: Summary
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          {
+            echo "### Builder image built"
+            echo "- version: \`${VERSION}\`"
+            echo "- digest: \`${DIGEST}\`"
+            echo "- attestation: \`${{ inputs.skip-attestation && 'SKIPPED (negative check)' || 'created; ingested by the post-job step' }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
