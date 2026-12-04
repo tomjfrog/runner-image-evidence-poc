@@ -54,6 +54,8 @@ jobs:
         env:
           JF_URL: ${{ vars.JF_URL }}
         with:
+          # Pinned: `jf api` and `jf apptrust` need a recent CLI (verified on 2.135.0).
+          version: 2.135.0
           oidc-provider-name: ${{ secrets.OIDC_PROVIDER_NAME }}
 
       - name: Verify

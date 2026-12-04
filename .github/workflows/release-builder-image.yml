@@ -37,6 +37,8 @@ jobs:
       - name: Setup JFrog CLI
         uses: jfrog/setup-jfrog-cli@v4
         with:
+          # Pinned: `jf api` and `jf apptrust` need a recent CLI (verified on 2.135.0).
+          version: 2.135.0
           oidc-provider-name: ${{ secrets.OIDC_PROVIDER_NAME }}
 
       - name: Wait for provenance evidence
