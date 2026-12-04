@@ -7,9 +7,12 @@
 # jf api (non-2xx exits 1). Raw output goes to stderr on failure.
 #
 # Usage: scripts/jfapi.sh <jf api args...>
+# Env:   JF_SERVER_ID  optional; passed as --server-id (for local runs)
 set -uo pipefail
 
-raw=$(jf api "$@" 2>&1)
+extra=()
+[ -n "${JF_SERVER_ID:-}" ] && extra=("--server-id=${JF_SERVER_ID}")
+raw=$(jf api "${extra[@]}" "$@" 2>&1)
 rc=$?
 if [ "${rc}" -ne 0 ]; then
   printf '%s\n' "${raw}" >&2

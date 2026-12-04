@@ -24,11 +24,12 @@
 #                  check 2 (Step 0 check G fallback); the OIDC identity is
 #                  used when unset
 #
-# UNVERIFIED until Step 0 check D: the AppTrust REST path and the jq paths
-# below. Override them without editing the script:
-#   VERSION_API_PATH [/apptrust/api/v1/applications/${IMAGE_NAME}/versions/${version}]
+# AppTrust REST (Step 0 check D, confirmed on tomjpd2 for a PRE_RELEASE version;
+# the value for a released version is confirmed by the first release). Override
+# without editing the script:
+#   VERSION_API_PATH [/apptrust/api/v1/applications/${IMAGE_NAME}/versions/${version}/content?include=releasables&limit=50]
 #   STATUS_JQ        [.release_status]
-#   RELEASABLE_JQ    [first docker releasable's sha256]
+#   RELEASABLE_JQ    [sha256 of the first docker releasable]
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -42,9 +43,9 @@ image="${IMAGE_NAME:-builder-image}"
 expected_status="${EXPECTED_STATUS:-TRUSTED_RELEASE}"
 predicate_type="${PREDICATE_TYPE:-https://slsa.dev/provenance/v1}"
 
-version_api_path="${VERSION_API_PATH:-/apptrust/api/v1/applications/${image}/versions/${version}}"
+version_api_path="${VERSION_API_PATH:-/apptrust/api/v1/applications/${image}/versions/${version}/content?include=releasables&limit=50}"
 status_jq="${STATUS_JQ:-.release_status}"
-releasable_jq="${RELEASABLE_JQ:-[.releasables[]? | select((.releasable_type // \"\") | test(\"docker\"; \"i\"))][0].sha256 // empty}"
+releasable_jq="${RELEASABLE_JQ:-[.releasables[]? | select(.package_type == \"docker\")][0].sha256 // empty}"
 
 results=()
 failed=0
