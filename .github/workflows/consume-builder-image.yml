@@ -37,9 +37,33 @@ jobs:
         password: ${{ secrets.BUILDERIMAGE_RELEASE_PULL_TOKEN }}
     steps:
       - name: Prove we are inside the builder image
+        shell: bash
+        env:
+          IMAGE_REF: ${{ needs.verify.outputs.image_ref }}
+          VERSION: ${{ inputs.version }}
         run: |
-          test "$(id -u)" = 1001
-          jf --version
-          git --version
-          jq --version
-          echo "Running in ${{ needs.verify.outputs.image_ref }}" >> "$GITHUB_STEP_SUMMARY"
+          set -euo pipefail
+          uid="$(id -u)"
+          user="$(id -un)"
+          os="$(. /etc/os-release && echo "${PRETTY_NAME}")"
+          jf_v="$(jf --version)"
+          git_v="$(git --version)"
+          jq_v="$(jq --version)"
+          test "${uid}" = 1001
+
+          echo "::notice title=Running in builder image ${VERSION}::${IMAGE_REF}"
+          echo "::notice title=Container identity::user=${user} uid=${uid} os=${os}"
+          echo "::notice title=Tools in image::${jf_v} | ${git_v} | ${jq_v}"
+
+          {
+            echo "## Running inside builder image ${VERSION}"
+            echo
+            echo "| Check | Value |"
+            echo "|---|---|"
+            echo "| Image | \`${IMAGE_REF}\` |"
+            echo "| User | \`${user}\` (uid ${uid}) |"
+            echo "| OS | ${os} |"
+            echo "| JFrog CLI | \`${jf_v}\` |"
+            echo "| Git | \`${git_v}\` |"
+            echo "| jq | \`${jq_v}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
