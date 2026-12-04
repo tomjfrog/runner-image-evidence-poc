@@ -65,3 +65,9 @@ Problems hit while building and running this POC, with cause, fix and what to do
 
 - **Observation:** History was rewritten and force-pushed to remove customer references. Old commits (`08dc9c8`, `27a6bd6`) can still be fetched by SHA on GitHub until GitHub garbage-collects them.
 - **Action:** Contact GitHub Support to purge them if that matters.
+
+## 12. Consumer job output not visible in the GitHub UI
+
+- **Symptom:** The `run-in-image` job showed only "This job succeeded" with no steps or log. The raw log had the output. The jobs API (`/actions/runs/<id>/jobs`) returned HTTP 502 at the same time.
+- **Cause:** A problem on the GitHub side. The step itself ran and printed its output.
+- **Fix:** The step now writes `::notice::` annotations (image digest, container identity, tool versions) and a table to the step summary. Both show on the run page without opening the job log. Check-run annotations can also be read with `gh api repos/<repo>/check-runs/<id>/annotations`.
