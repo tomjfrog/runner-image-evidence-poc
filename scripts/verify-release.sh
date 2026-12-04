@@ -31,6 +31,9 @@
 #   RELEASABLE_JQ    [first docker releasable's sha256]
 set -euo pipefail
 
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+jfapi="${here}/jfapi.sh"
+
 version="${1:?usage: verify-release.sh <version>}"
 registry_host="${REGISTRY_HOST:-tomjpd2.jfrog.io}"
 release_repo="${RELEASE_REPO:-builderimage-release-local}"
@@ -68,7 +71,7 @@ finish() {
 }
 
 # --- Check 1 and the lifecycle digest: Application Version ------------------
-if ! version_json=$(jf api "${version_api_path}"); then
+if ! version_json=$("${jfapi}" "${version_api_path}"); then
   record "Application Version readable" "reachable" "request failed" 1
   finish
 fi
@@ -81,12 +84,12 @@ record "Release status" "${expected_status}" "${status}" "${ok}"
 
 # --- Check 2: digest match ---------------------------------------------------
 storage_sha() { # <extra jf api args...> -- <repo/path>
-  jf api "$@" | jq -r '.checksums.sha256 // empty'
+  "${jfapi}" "$@" | jq -r '.checksums.sha256 // empty'
 }
 
 release_path="${release_repo}/${image}/${version}/manifest.json"
 if [ -n "${REPO_TOKEN:-}" ]; then
-  release_sha=$(storage_sha --access-token "${REPO_TOKEN}" "/artifactory/api/storage/${release_path}" || true)
+  release_sha=$(storage_sha --url "${JF_URL}" --access-token "${REPO_TOKEN}" "/artifactory/api/storage/${release_path}" || true)
 else
   release_sha=$(storage_sha "/artifactory/api/storage/${release_path}" || true)
 fi

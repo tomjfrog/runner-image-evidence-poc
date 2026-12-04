@@ -85,7 +85,7 @@ jobs:
           VERSION: ${{ steps.meta.outputs.version }}
           BUILT_DIGEST: ${{ steps.build.outputs.digest }}
         run: |
-          stored=$(jf api "/artifactory/api/storage/${DEV_REPO}/${IMAGE_NAME}/${VERSION}/manifest.json" \
+          stored=$(scripts/jfapi.sh "/artifactory/api/storage/${DEV_REPO}/${IMAGE_NAME}/${VERSION}/manifest.json" \
             | jq -r '.checksums.sha256')
           echo "build digest:  ${BUILT_DIGEST}"
           echo "stored sha256: sha256:${stored}"
