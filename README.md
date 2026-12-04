@@ -20,10 +20,8 @@ The design is in [docs/spec/design.md](docs/spec/design.md). Read it first.
 
 ## Status
 
-Written from the spec; **nothing here has been run against `tomjpd2` yet**. Run the Step 0 checks (spec section "Step 0") before trusting it. Known unverified spots:
+Work in progress. The happy path (build, gate, release, verify, run in image) has run end to end on `tomjpd2`. The negative checks have not been run yet. See [docs/poc-report.md](docs/poc-report.md) for current state and conclusions, and [docs/operational-issues.md](docs/operational-issues.md) for problems hit and their fixes.
 
-- `scripts/verify-release.sh`: the AppTrust REST path and the jq paths for release status and releasable sha256 (Step 0 check D). They are overridable by env var.
-- `infra/setup.sh`: the lifecycle `promote_stages` value and stage keys (check C); the permission-target and token calls.
 - OIDC: the POC reuses `github-oidc-integration` on `tomjpd2`, whose `default` mapping (claim `repository_owner=tomjfrog`) issues a 90-minute token as `tomj@jfrog.com`, a platform admin. All workflows share that identity (see "Things to know").
 
 ## Setup order
