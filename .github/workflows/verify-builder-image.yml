@@ -41,6 +41,8 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    env:
+      JF_URL: ${{ vars.JF_URL }}
     outputs:
       image_ref: ${{ steps.verify.outputs.image_ref }}
       digest: ${{ steps.verify.outputs.digest }}
@@ -51,8 +53,6 @@ jobs:
       # setup-jfrog-cli state is job-scoped, so the reusable workflow sets it up itself.
       - name: Setup JFrog CLI
         uses: jfrog/setup-jfrog-cli@v4
-        env:
-          JF_URL: ${{ vars.JF_URL }}
         with:
           # Pinned: `jf api` and `jf apptrust` need a recent CLI (verified on 2.135.0).
           version: 2.135.0
