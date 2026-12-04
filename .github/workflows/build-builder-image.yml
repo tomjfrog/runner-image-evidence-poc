@@ -94,6 +94,7 @@ jobs:
           test "sha256:${stored}" = "${BUILT_DIGEST}"
 
       - name: Attest build provenance
+        id: attest
         if: ${{ !inputs.skip-attestation }}
         uses: actions/attest-build-provenance@v3
         with:
@@ -110,6 +111,34 @@ jobs:
           jf apptrust version-create "${IMAGE_NAME}" "${VERSION}" \
             --source-type-packages="type=docker, name=${IMAGE_NAME}, version=${VERSION}, repo-key=${DEV_REPO}" \
             --skip-unassigned
+
+      # The PROD release gate (Unified Policy rule template 1007) reads evidence on
+      # the application, the Application Version, and the version's sources and
+      # artifacts. It does not read evidence on the image package in the dev repo,
+      # and the platform rejects Sigstore bundles on an Application Version. So the
+      # SLSA predicate from the GitHub attestation is re-signed with a JFrog key and
+      # attached to the version. The Sigstore-signed evidence stays on the image.
+      - name: Attach provenance to Application Version
+        if: ${{ !inputs.skip-attestation }}
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+          EVIDENCE_PRIVATE_KEY: ${{ secrets.EVIDENCE_PRIVATE_KEY }}
+          KEY_ALIAS: ${{ vars.EVIDENCE_KEY_ALIAS }}
+        run: |
+          umask 077
+          key="${RUNNER_TEMP}/evidence.key"
+          pred="${RUNNER_TEMP}/slsa-predicate.json"
+          printf '%s\n' "${EVIDENCE_PRIVATE_KEY}" > "${key}"
+          jq -r '.dsseEnvelope.payload' "${BUNDLE}" | base64 -d | jq '.predicate' > "${pred}"
+          jf evd create \
+            --application-key "${IMAGE_NAME}" \
+            --application-version "${VERSION}" \
+            --predicate "${pred}" \
+            --predicate-type https://slsa.dev/provenance/v1 \
+            --key "${key}" \
+            --key-alias "${KEY_ALIAS}"
+          rm -f "${key}" "${pred}"
 
       - name: Summary
         env:

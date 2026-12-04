@@ -23,7 +23,7 @@ The use case is certified builder images: the images used as job containers in C
 | --- | --- |
 | Runner | GitHub-hosted (`ubuntu-latest`). The image is used as a job container (`jobs.<id>.container`) |
 | GitHub | github.com, org `tomjfrog`, repo `tomjfrog/runner-image-evidence-poc` |
-| Provenance | GitHub's `actions/attest-build-provenance` (Sigstore-signed SLSA v1). This reverses the v4 decision "JFrog-managed keys, no Sigstore". No JFrog signing keys are needed in this POC |
+| Provenance | GitHub's `actions/attest-build-provenance` (Sigstore-signed SLSA v1), ingested onto the image. The same SLSA predicate is also attached to the Application Version, signed with one JFrog-managed key (`builderimage-build`), because the release gate only reads evidence on the version and the platform rejects Sigstore bundles there (confirmed on `tomjpd2`) |
 | Release Bundles | Not used. Lifecycle is AppTrust Application Versions only |
 | JFrog instance | `tomjpd2`, assumed to be `https://tomjpd2.jfrog.io` (open item 1) |
 | JFrog project | Key `builderimage`, display name "Builder Image POC". All resources are prefixed `builderimage-` |
@@ -66,6 +66,8 @@ Steps:
 5. Unless `skip-attestation` is true, `actions/attest-build-provenance` with `subject-name: oci://<registry>/builderimage-dev-local/builder-image` and `subject-digest: ${{ steps.build.outputs.digest }}`. The `oci://` prefix is required so JFrog parses the subject as an image.
 6. `jf at version-create builder-image 1.0.<run_number> --source-type-packages="type=docker, name=builder-image, version=1.0.<run_number>, repo-key=builderimage-dev-local"`. This creates the Application Version from the image package. `version-create` also has `--skip-unassigned`, which per its help text promotes a new version to the first lifecycle stage automatically when all sources sit in repos mapped to that stage; otherwise the version is left unassigned. Step 0 check C decides whether it is needed.
 
+7. Unless `skip-attestation` is true, attach the SLSA predicate to the Application Version: extract `.predicate` from the attestation bundle (`steps.attest.outputs.bundle-path`, field `dsseEnvelope.payload`, base64) and run `jf evd create --application-key builder-image --application-version <version> --predicate <file> --predicate-type https://slsa.dev/provenance/v1 --key <private key> --key-alias builderimage-build`. The private key is the repo secret `EVIDENCE_PRIVATE_KEY`; the alias is the repo variable `EVIDENCE_KEY_ALIAS`; the public key is in Trusted Keys (created with `jf evd gen-keys`). Verified against `jf evd create --help` and run successfully on `tomjpd2`.
+
 How the evidence reaches JFrog: the `setup-jfrog-cli` post step (at the end of the job) finds the attestation files GitHub wrote and runs `jf evd create --sigstore-bundle <file> --provider-id github` for each, taking the subject from the bundle. The result is an evidence record on the image's `manifest.json` in `builderimage-dev-local` with predicate type `https://slsa.dev/provenance/v1`. Because the evidence is attached after the main steps, step 6 can run before it is ingested; the release gate, which runs later, is what needs it, and the release workflow waits for it (see section 2).
 
 Command verification (per the JFrog CLI discovery rule): `jf at version-create`, `jf at version-release` and `jf evd create --sigstore-bundle` were checked against `jf ... --help` on jf 2.135.0 while writing this spec. Re-run `--help` for each before the first use in a workflow.
@@ -80,7 +82,7 @@ Workflow `release-builder-image.yml`, manual dispatch with a `version` input, in
 
 **Gate.** One Unified Policy rule and one policy, both created once by `infra/setup.sh` using `jf api` against `/unifiedpolicy/api/v1/*` (there is no dedicated `jf` subcommand for Unified Policy; see the `jfrog-apptrust-gates` skill):
 
-- Rule `builderimage-require-slsa-provenance`: rule template `1007` (evidence of a given predicate type on a resource or its parent application), parameter `predicateType=https://slsa.dev/provenance/v1`. Do not use template `1003`, which validates but means something different. Confirm template ids with `GET /unifiedpolicy/api/v1/rule-templates`, and confirm the predicate type is registered with `GET /evidence/api/v1/config/categories/` (trailing slash needed).
+- Rule `builderimage-require-slsa-provenance`: rule template `1007`. Its rego (`GET /unifiedpolicy/api/v1/templates`) matches verified evidence of the predicate type on the application, the Application Version, the version's sources, or the version's own artifact subjects. It does not read evidence on the image package in the dev repo. Evidence on the Application Version is what this POC relies on, parameter `predicateType=https://slsa.dev/provenance/v1`. Do not use template `1003`, which validates but means something different. Template ids come from `GET /unifiedpolicy/api/v1/templates` (the `rule-templates` path in the skill returns 404 on `tomjpd2`), and confirm the predicate type is registered with `GET /evidence/api/v1/config/categories/` (trailing slash needed).
 - Policy `builderimage-prod-release-gate`: action `certify_to_gate` on stage `PROD`, gate `release`, mode `block`, scope project `builderimage`, with the rule above.
 
 **Release step.**

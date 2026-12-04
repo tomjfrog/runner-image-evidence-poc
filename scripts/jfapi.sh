@@ -12,7 +12,7 @@ set -uo pipefail
 
 extra=()
 [ -n "${JF_SERVER_ID:-}" ] && extra=("--server-id=${JF_SERVER_ID}")
-raw=$(jf api "${extra[@]}" "$@" 2>&1)
+raw=$(jf api ${extra[@]+"${extra[@]}"} "$@" 2>&1)
 rc=$?
 if [ "${rc}" -ne 0 ]; then
   printf '%s\n' "${raw}" >&2

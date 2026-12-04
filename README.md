@@ -32,6 +32,7 @@ Written from the spec; **nothing here has been run against `tomjpd2` yet**. Run 
 2. `infra/check-oidc.sh` to confirm the existing OIDC integration works for the org. Then set the repo settings (admin on this repo is enough):
    - variables: `JF_URL=https://tomjpd2.jfrog.io`, `JF_REGISTRY=tomjpd2.jfrog.io`
    - secret `OIDC_PROVIDER_NAME=github-oidc-integration`
+   - secret `EVIDENCE_PRIVATE_KEY` and variable `EVIDENCE_KEY_ALIAS=builderimage-build` (from `jf evd gen-keys --key-alias=builderimage-build`; the public key is already in Trusted Keys)
    - secrets `BUILDERIMAGE_RELEASE_PULL_USER` and `BUILDERIMAGE_RELEASE_PULL_TOKEN` (printed by `infra/setup.sh`)
    - the `release` environment with required reviewers
 3. Run the Step 0 checks and record notes in `docs/spikes/`.
